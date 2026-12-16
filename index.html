@@ -70,8 +70,12 @@
   .day { margin-bottom: 12px; }
   .day h3 { font-size: 13px; color: var(--sub); font-weight: 500; margin: 0 4px 4px; display: flex; justify-content: space-between; }
   .rows { background: var(--card); border-radius: 14px; overflow: hidden; }
-  .row { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-bottom: 1px solid var(--line); }
-  .row:last-child { border-bottom: 0; }
+  .sw { position: relative; overflow: hidden; border-bottom: 1px solid var(--line); }
+  .sw:last-child { border-bottom: 0; }
+  .sdel { position: absolute; right: 0; top: 0; bottom: 0; width: 84px; border: 0; background: var(--danger);
+    color: #fff; font-size: 16px; display: flex; align-items: center; justify-content: flex-end; padding-right: 20px; visibility: hidden; }
+  .row { position: relative; display: flex; align-items: center; gap: 10px; padding: 11px 14px;
+    background: var(--card); touch-action: pan-y; transition: transform .22s ease; }
   .row .ic { font-size: 22px; }
   .row .tx { flex: 1; min-width: 0; }
   .row .tx div { font-size: 16px; }
@@ -313,16 +317,83 @@
       const dt = new Date(d + "T00:00:00");
       const sum = es.reduce((s, e) => s + e.amount, 0);
       return `<div class="day"><h3><span>${dt.getMonth() + 1}/${dt.getDate()}（${WEEK[dt.getDay()]}）</span><span>${money(sum)}</span></h3>
-        <div class="rows">${es.map((e) => `<div class="row" data-id="${e.id}">
+        <div class="rows">${es.map((e) => `<div class="sw" data-id="${e.id}"><button class="sdel" type="button">刪除</button>
+          <div class="row" data-id="${e.id}">
           <span class="ic">${ICON[e.cat] || "📦"}</span>
           <div class="tx"><div>${esc(e.cat)}</div>${e.note ? `<small>${esc(e.note)}</small>` : ""}</div>
-          <span class="am">${money(e.amount)}</span></div>`).join("")}</div></div>`;
+          <span class="am">${money(e.amount)}</span></div></div>`).join("")}</div></div>`;
     }).join("");
   }
   function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
   $("m-prev").onclick = () => { viewMonth.setMonth(viewMonth.getMonth() - 1); renderList(); };
   $("m-next").onclick = () => { viewMonth.setMonth(viewMonth.getMonth() + 1); renderList(); };
-  $("m-days").onclick = (ev) => { const r = ev.target.closest(".row"); if (r) openEdit(r.dataset.id); };
+  // 明細列：點一下修改；向左滑露出「刪除」，滑超過一大半直接刪除（同 iPhone 內建 app）
+  const DEL_W = 84;
+  let openRow = null, drag = null, skipClick = false;
+  const setX = (row, x, anim) => {
+    row.style.transition = anim ? "" : "none";
+    row.style.transform = x ? `translateX(${x}px)` : "";
+    const b = row.parentElement.querySelector(".sdel");
+    b.style.transition = anim ? "width .22s ease" : "none";
+    b.style.width = Math.max(DEL_W, -x) + "px";
+    clearTimeout(b._t);
+    if (x) b.style.visibility = "visible";
+    else b._t = setTimeout(() => { b.style.visibility = ""; }, anim ? 230 : 0);
+  };
+  const closeRow = () => { if (openRow) { setX(openRow, 0, true); openRow = null; } };
+  function removeEntry(id) {
+    const gone = db.entries.find((e) => e.id === id);
+    if (!gone) return;
+    db.entries = db.entries.filter((e) => e.id !== id);
+    save(); openRow = null; renderList(); renderAddHeader();
+    toast("已刪除", () => { db.entries.push(gone); save(); renderList(); renderAddHeader(); });
+  }
+  function swipeDelete(row) {
+    const w = row.parentElement.offsetWidth;
+    setX(row, -w, true);
+    setTimeout(() => removeEntry(row.dataset.id), 200);
+  }
+  const box$ = $("m-days");
+  box$.addEventListener("pointerdown", (ev) => {
+    const row = ev.target.closest(".row");
+    if (openRow && row !== openRow && !ev.target.closest(".sdel")) { closeRow(); skipClick = true; drag = null; return; }
+    skipClick = false;
+    if (!row) return;
+    drag = { row, id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, base: row === openRow ? -DEL_W : 0, x: 0, dir: null };
+  });
+  box$.addEventListener("pointermove", (ev) => {
+    if (!drag || ev.pointerId !== drag.id) return;
+    const dx = ev.clientX - drag.x0, dy = ev.clientY - drag.y0;
+    if (!drag.dir) {
+      if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) { drag.dir = "h"; try { drag.row.setPointerCapture(ev.pointerId); } catch (_) {} }
+      else if (Math.abs(dy) > 8) { drag = null; return; }
+      else return;
+    }
+    const w = drag.row.parentElement.offsetWidth;
+    drag.x = Math.min(0, Math.max(-w, drag.base + dx));
+    setX(drag.row, drag.x, false);
+  });
+  const endDrag = (ev) => {
+    if (!drag || ev.pointerId !== drag.id) return;
+    const d = drag; drag = null;
+    if (d.dir !== "h") return;
+    skipClick = true;
+    const w = d.row.parentElement.offsetWidth;
+    if (ev.type === "pointerup" && d.x < -w * 0.6) { swipeDelete(d.row); return; }
+    if (d.x < -DEL_W / 2) { setX(d.row, -DEL_W, true); openRow = d.row; }
+    else { setX(d.row, 0, true); if (openRow === d.row) openRow = null; }
+  };
+  box$.addEventListener("pointerup", endDrag);
+  box$.addEventListener("pointercancel", endDrag);
+  box$.addEventListener("click", (ev) => {
+    if (ev.target.closest(".sdel")) { removeEntry(ev.target.closest(".sw").dataset.id); return; }
+    if (skipClick) { skipClick = false; return; }
+    const r = ev.target.closest(".row");
+    if (!r) return;
+    if (r === openRow) { closeRow(); return; }
+    openEdit(r.dataset.id);
+  });
+  document.addEventListener("pointerdown", (ev) => { if (openRow && !box$.contains(ev.target)) closeRow(); });
 
   // ---------- 編輯 ----------
   CATS.forEach(([n, ic]) => { const o = document.createElement("option"); o.value = n; o.textContent = `${ic} ${n}`; $("e-cat").appendChild(o); });
@@ -343,12 +414,7 @@
     Object.assign(editing, { amount: n, cat: $("e-cat").value, date: $("e-date").value || editing.date, note: $("e-note").value.trim() });
     save(); closeEdit(); renderList(); renderAddHeader(); toast("已修改");
   };
-  $("e-del").onclick = () => {
-    const gone = editing;
-    db.entries = db.entries.filter((e) => e.id !== gone.id);
-    save(); closeEdit(); renderList(); renderAddHeader();
-    toast("已刪除", () => { db.entries.push(gone); save(); renderList(); renderAddHeader(); });
-  };
+  $("e-del").onclick = () => { const id = editing.id; closeEdit(); removeEntry(id); };
 
   // ---------- 匯出 / 匯入 ----------
   const HEAD = ["日期", "分類", "金額", "備註", "id", "建立時間"];
