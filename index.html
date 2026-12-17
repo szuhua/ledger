@@ -100,6 +100,9 @@
   .legend .pc { color: var(--sub); font-size: 13px; width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
   .legend .vl { font-variant-numeric: tabular-nums; min-width: 5.5em; text-align: right; }
   .bars { display: block; width: 100%; height: auto; }
+  .bleg { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: 13px; color: var(--sub); }
+  .bleg span { display: inline-flex; align-items: center; gap: 4px; }
+  .bleg i { width: 9px; height: 9px; border-radius: 2px; }
 
   /* 設定 */
   .sec { background: var(--card); border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; }
@@ -478,16 +481,31 @@
     const max = Math.max(...sums, 1);
     const W = 330, H = 190, top = 24, base = 160, slot = W / 6, bw = 30;
     const short = (n) => n >= 1e5 ? (Math.round(n / 1e3) + "k") : n.toLocaleString("en-US");
+    // 每根長條依分類疊起來（顏色同甜甜圈），由下而上照分類固定順序
+    const catSums = months.map((d) => { const m = mkOf(d), o = {}; db.entries.forEach((e) => { if (monthKey(e.date) === m) o[e.cat] = (o[e.cat] || 0) + e.amount; }); return o; });
+    const order = CATS.map((c) => c[0]);
+    const catsIn = order.filter((c) => catSums.some((o) => o[c])).concat([...new Set(catSums.flatMap((o) => Object.keys(o)))].filter((c) => !order.includes(c)));
     const bars = months.map((d, i) => {
       const v = sums[i], h = v ? Math.max(4, (base - top) * v / max) : 0;
       const x = slot * i + (slot - bw) / 2, cx = slot * i + slot / 2;
       const cur = i === 5;
-      return `<g data-m="${mkOf(d)}">${h ? `<path d="M${x},${base} v${-(h - 4)} q0,-4 4,-4 h${bw - 8} q4,0 4,4 v${h - 4} z" fill="${cur ? "#ff7a59" : "#ffc2b0"}"/>` : ""}
+      let y = base, segs = "";
+      const parts = catsIn.filter((c) => catSums[i][c]);
+      parts.forEach((c, k) => {
+        const sh = h * catSums[i][c] / v, last = k === parts.length - 1;
+        const g = last ? 0 : 1, hh = Math.max(sh - g, 0.5);
+        segs += last && hh > 4
+          ? `<path d="M${x},${y} v${-(hh - 4)} q0,-4 4,-4 h${bw - 8} q4,0 4,4 v${hh - 4} z" fill="${COLOR[c] || COLOR["其他"]}"/>`
+          : `<rect x="${x}" y="${y - hh}" width="${bw}" height="${hh}" fill="${COLOR[c] || COLOR["其他"]}"/>`;
+        y -= sh;
+      });
+      return `<g data-m="${mkOf(d)}">${segs}
         <text x="${cx}" y="${base - h - 6}" text-anchor="middle" font-size="12" fill="${cur ? "#1c1c1e" : "#8e8e93"}" ${cur ? 'font-weight="700"' : ""}>${v ? short(v) : "0"}</text>
         <text x="${cx}" y="${base + 20}" text-anchor="middle" font-size="13" fill="${cur ? "#1c1c1e" : "#8e8e93"}" ${cur ? 'font-weight="700"' : ""}>${d.getMonth() + 1}月</text></g>`;
     }).join("");
     $("c-bars").innerHTML = `<svg class="bars" ${SVGNS} viewBox="0 0 ${W} ${H}" role="img" aria-label="近 6 個月支出">
-      <line x1="0" x2="${W}" y1="${base}" y2="${base}" stroke="#e5e5ea"/>${bars}</svg>`;
+      <line x1="0" x2="${W}" y1="${base}" y2="${base}" stroke="#e5e5ea"/>${bars}</svg>` +
+      (catsIn.length ? `<div class="bleg">${catsIn.map((c) => `<span><i style="background:${COLOR[c] || COLOR["其他"]}"></i>${esc(c)}</span>`).join("")}</div>` : "");
   }
   $("c-prev").onclick = () => { chartMonth.setMonth(chartMonth.getMonth() - 1); renderChart(); };
   $("c-next").onclick = () => { chartMonth.setMonth(chartMonth.getMonth() + 1); renderChart(); };
