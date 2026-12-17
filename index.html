@@ -47,7 +47,11 @@
   .cats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
   .cat { border: 0; border-radius: 12px; background: var(--card); padding: 10px 0 8px; font-size: 14px; color: var(--text); }
   .cat span { display: block; font-size: 24px; margin-bottom: 2px; }
-  .cats.ready .cat { background: var(--accent-soft); }
+  .cat.sel { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); font-weight: 600; }
+  .send { display: block; width: 100%; border: 0; border-radius: 12px; margin-top: 8px; padding: 13px 0;
+    font-size: 18px; font-weight: 600; background: var(--accent); color: #fff; }
+  .send:disabled { background: #d1d1d6; }
+  .send:not(:disabled):active { transform: scale(.98); }
   .cat:active { transform: scale(.96); }
   .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   .pad button { border: 0; border-radius: 12px; background: var(--card); font-size: 26px; padding: 12px 0; color: var(--text); }
@@ -104,7 +108,8 @@
     .cat { padding: 6px 0 5px; font-size: 13px; }
     .cat span { font-size: 20px; }
     .pad { gap: 6px; }
-    .pad button { padding: 8px 0; font-size: 24px; }
+    .pad button { padding: 7px 0; font-size: 23px; }
+    .send { margin-top: 6px; padding: 10px 0; font-size: 17px; }
     nav button { padding: 6px 0 5px; }
   }
   .sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: none; z-index: 40; }
@@ -130,9 +135,10 @@
       <input type="date" id="add-date" aria-label="日期">
       <input type="text" id="add-note" placeholder="備註（可不填）" maxlength="60" enterkeyhint="done">
     </div>
-    <div class="hint" id="hint">輸入金額，再點分類就存好了</div>
+    <div class="hint" id="hint">先點分類，再輸入金額</div>
     <div class="cats" id="cats"></div>
     <div class="pad" id="pad"></div>
+    <button class="send" id="send" type="button" disabled>送出</button>
   </section>
 
   <!-- 明細 -->
@@ -250,13 +256,14 @@
   }
 
   // ---------- 記帳畫面 ----------
-  let amt = "";
+  let amt = "", selCat = null;
   function renderAmt() {
     const n = $("amt");
     n.textContent = amt ? Number(amt).toLocaleString("en-US") : "0";
     n.classList.toggle("zero", !amt);
-    $("cats").classList.toggle("ready", !!amt);
-    $("hint").textContent = amt ? "點分類就存好了" : "輸入金額，再點分類就存好了";
+    $("cats").querySelectorAll(".cat").forEach((b) => b.classList.toggle("sel", b.dataset.cat === selCat));
+    $("send").disabled = !(selCat && amt);
+    $("hint").textContent = !selCat ? "先點分類，再輸入金額" : !amt ? "輸入金額" : "按送出就存好了";
   }
   function renderAddHeader() {
     const d = new Date();
@@ -266,8 +273,9 @@
   CATS.forEach(([name, ic]) => {
     const b = document.createElement("button");
     b.className = "cat";
+    b.dataset.cat = name;
     b.innerHTML = `<span>${ic}</span>${name}`;
-    b.onclick = () => addEntry(name);
+    b.onclick = () => { selCat = name; renderAmt(); };
     $("cats").appendChild(b);
   });
   ["1","2","3","4","5","6","7","8","9","00","0","⌫"].forEach((k) => {
@@ -281,9 +289,11 @@
     $("pad").appendChild(b);
   });
   $("add-date").value = today();
+  $("send").onclick = () => addEntry();
 
-  function addEntry(cat) {
-    const n = parseInt(amt, 10);
+  function addEntry() {
+    const cat = selCat, n = parseInt(amt, 10);
+    if (!cat) { toast("先選分類"); return; }
     if (!n) { toast("先輸入金額"); return; }
     const e = { id: uid(), date: $("add-date").value || today(), amount: n, cat,
       note: $("add-note").value.trim(), ts: Date.now() };
