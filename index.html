@@ -87,6 +87,20 @@
   .row .am { font-size: 17px; font-variant-numeric: tabular-nums; }
   .empty { text-align: center; color: var(--sub); padding: 40px 0; }
 
+  /* 圖表 */
+  .chart { background: var(--card); border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; }
+  .chart h3 { margin: 0 0 10px; font-size: 15px; font-weight: 600; }
+  .chart h3 small { font-weight: 400; color: var(--sub); font-size: 13px; margin-left: 6px; }
+  .donut { display: block; width: 190px; height: 190px; margin: 0 auto 12px; }
+  .legend { list-style: none; margin: 0; padding: 0; }
+  .legend li { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 15px; }
+  .legend li:first-child { border-top: 0; }
+  .legend i { width: 10px; height: 10px; border-radius: 3px; flex: 0 0 auto; }
+  .legend .nm { flex: 1; }
+  .legend .pc { color: var(--sub); font-size: 13px; width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
+  .legend .vl { font-variant-numeric: tabular-nums; min-width: 5.5em; text-align: right; }
+  .bars { display: block; width: 100%; height: auto; }
+
   /* 設定 */
   .sec { background: var(--card); border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; }
   .sec h3 { margin: 0 0 6px; font-size: 16px; }
@@ -156,6 +170,23 @@
     <div id="m-days"></div>
   </section>
 
+  <!-- 圖表 -->
+  <section class="view" id="v-chart">
+    <div class="mhead">
+      <button id="c-prev" aria-label="上個月">‹</button>
+      <h2 id="c-title"></h2>
+      <button id="c-next" aria-label="下個月">›</button>
+    </div>
+    <div class="chart">
+      <h3>分類佔比<small id="c-pie-sub"></small></h3>
+      <div id="c-pie"></div>
+    </div>
+    <div class="chart">
+      <h3>近 6 個月支出</h3>
+      <div id="c-bars"></div>
+    </div>
+  </section>
+
   <!-- 設定 -->
   <section class="view" id="v-set">
     <div class="sec">
@@ -179,6 +210,7 @@
 <nav>
   <button class="on" data-v="v-add"><span>✏️</span>記帳</button>
   <button data-v="v-list"><span>📋</span>明細</button>
+  <button data-v="v-chart"><span>📊</span>圖表</button>
   <button data-v="v-set"><span>⚙️</span>備份</button>
 </nav>
 
@@ -405,6 +437,61 @@
   });
   document.addEventListener("pointerdown", (ev) => { if (openRow && !box$.contains(ev.target)) closeRow(); });
 
+  // ---------- 圖表畫面 ----------
+  // 分類顏色固定跟著分類（不依排名換色）；色票為通過色盲檢查的 8 色
+  const COLOR = { "餐飲": "#f47230", "交通": "#257de0", "購物": "#00b894", "日用": "#f2a600",
+    "育兒": "#ee7fac", "娛樂": "#6a4ce2", "醫療": "#008a17", "其他": "#8e8e93" };
+  const SVGNS = 'xmlns="http://www.w3.org/2000/svg"';
+  let chartMonth = new Date(); chartMonth.setDate(1);
+  const mkOf = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}`;
+  function renderChart() {
+    const mk = mkOf(chartMonth);
+    $("c-title").textContent = `${chartMonth.getFullYear()} 年 ${chartMonth.getMonth() + 1} 月`;
+    // A：分類佔比
+    const byCat = {};
+    db.entries.forEach((e) => { if (monthKey(e.date) === mk) byCat[e.cat] = (byCat[e.cat] || 0) + e.amount; });
+    const items = Object.entries(byCat).sort((a, b) => b[1] - a[1]);
+    const total = items.reduce((s, x) => s + x[1], 0);
+    $("c-pie-sub").textContent = total ? `共 ${money(total)}` : "";
+    if (!total) {
+      $("c-pie").innerHTML = `<div class="empty">這個月還沒有記帳</div>`;
+    } else {
+      const R = 15.9155, GAP = items.length > 1 ? 0.5 : 0;
+      let off = 0;
+      const segs = items.map(([c, v]) => {
+        const len = v / total * 100;
+        const seg = `<circle r="${R}" cx="21" cy="21" fill="none" stroke="${COLOR[c] || COLOR["其他"]}" stroke-width="6"
+          stroke-dasharray="${Math.max(len - GAP, 0.01)} ${100 - Math.max(len - GAP, 0.01)}" stroke-dashoffset="${25 - off}" data-cat="${esc(c)}"/>`;
+        off += len; return seg;
+      }).join("");
+      $("c-pie").innerHTML = `<svg class="donut" ${SVGNS} viewBox="0 0 42 42" role="img" aria-label="分類佔比">${segs}
+        <text x="21" y="20.2" text-anchor="middle" font-size="3.2" fill="#8e8e93">本月支出</text>
+        <text x="21" y="25" text-anchor="middle" font-size="${total >= 1e6 ? 3.6 : 4.4}" font-weight="700" fill="#1c1c1e">${money(total)}</text></svg>
+        <ul class="legend">${items.map(([c, v]) => `<li><i style="background:${COLOR[c] || COLOR["其他"]}"></i>
+          <span class="nm">${ICON[c] || "📦"} ${esc(c)}</span><span class="pc">${Math.round(v / total * 100)}%</span>
+          <span class="vl">${money(v)}</span></li>`).join("")}</ul>`;
+    }
+    // B：近 6 個月（以目前選的月份為最後一個月）
+    const months = [];
+    for (let i = 5; i >= 0; i--) { const d = new Date(chartMonth.getFullYear(), chartMonth.getMonth() - i, 1); months.push(d); }
+    const sums = months.map((d) => monthTotal(mkOf(d)));
+    const max = Math.max(...sums, 1);
+    const W = 330, H = 190, top = 24, base = 160, slot = W / 6, bw = 30;
+    const short = (n) => n >= 1e5 ? (Math.round(n / 1e3) + "k") : n.toLocaleString("en-US");
+    const bars = months.map((d, i) => {
+      const v = sums[i], h = v ? Math.max(4, (base - top) * v / max) : 0;
+      const x = slot * i + (slot - bw) / 2, cx = slot * i + slot / 2;
+      const cur = i === 5;
+      return `<g data-m="${mkOf(d)}">${h ? `<path d="M${x},${base} v${-(h - 4)} q0,-4 4,-4 h${bw - 8} q4,0 4,4 v${h - 4} z" fill="${cur ? "#ff7a59" : "#ffc2b0"}"/>` : ""}
+        <text x="${cx}" y="${base - h - 6}" text-anchor="middle" font-size="12" fill="${cur ? "#1c1c1e" : "#8e8e93"}" ${cur ? 'font-weight="700"' : ""}>${v ? short(v) : "0"}</text>
+        <text x="${cx}" y="${base + 20}" text-anchor="middle" font-size="13" fill="${cur ? "#1c1c1e" : "#8e8e93"}" ${cur ? 'font-weight="700"' : ""}>${d.getMonth() + 1}月</text></g>`;
+    }).join("");
+    $("c-bars").innerHTML = `<svg class="bars" ${SVGNS} viewBox="0 0 ${W} ${H}" role="img" aria-label="近 6 個月支出">
+      <line x1="0" x2="${W}" y1="${base}" y2="${base}" stroke="#e5e5ea"/>${bars}</svg>`;
+  }
+  $("c-prev").onclick = () => { chartMonth.setMonth(chartMonth.getMonth() - 1); renderChart(); };
+  $("c-next").onclick = () => { chartMonth.setMonth(chartMonth.getMonth() + 1); renderChart(); };
+
   // ---------- 編輯 ----------
   CATS.forEach(([n, ic]) => { const o = document.createElement("option"); o.value = n; o.textContent = `${ic} ${n}`; $("e-cat").appendChild(o); });
   let editing = null;
@@ -496,12 +583,13 @@
   }
 
   // ---------- 切換分頁 ----------
-  function renderAll() { renderAmt(); renderAddHeader(); renderList(); renderInfo(); }
+  function renderAll() { renderAmt(); renderAddHeader(); renderList(); renderChart(); renderInfo(); }
   document.querySelectorAll("nav button").forEach((b) => {
     b.onclick = () => {
       document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("on", x === b));
       document.querySelectorAll(".view").forEach((v) => v.classList.toggle("on", v.id === b.dataset.v));
       if (b.dataset.v === "v-list") { viewMonth = new Date(); viewMonth.setDate(1); }
+      if (b.dataset.v === "v-chart") { chartMonth = new Date(); chartMonth.setDate(1); }
       renderAll();
     };
   });

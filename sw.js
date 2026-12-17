@@ -1,5 +1,5 @@
 // 讓 app 沒網路也能打開。改版時把 VERSION 加一，手機下次連網就會換新版。
-const VERSION = "ledger-v3";
+const VERSION = "ledger-v4";
 const FILES = ["./", "index.html", "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
